@@ -8,7 +8,7 @@ const fields = {
   published_year: Joi.number().integer(),
   category_id: Joi.number().integer().allow(null),
   author_ids: Joi.array().items(Joi.number().integer()),
-  total_copies: Joi.number().integer().min(0),
+  total_copies: Joi.number().integer().min(1),
 };
 
 const bookInput = Joi.object({
@@ -18,11 +18,13 @@ const bookInput = Joi.object({
 });
 
 const bookPatch = Joi.object({
+  isbn: fields.isbn,
   title: fields.title,
   description: fields.description,
   publisher: fields.publisher,
   published_year: fields.published_year,
   category_id: fields.category_id,
+  author_ids: fields.author_ids,
   total_copies: fields.total_copies,
 }).min(1);
 

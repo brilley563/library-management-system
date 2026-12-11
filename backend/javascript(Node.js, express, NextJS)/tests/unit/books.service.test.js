@@ -1,6 +1,7 @@
 jest.mock('../../src/repositories/books.repository', () => ({
-  list: jest.fn(), findById: jest.fn(), findByIsbn: jest.fn(), create: jest.fn(),
-  replace: jest.fn(), update: jest.fn(), remove: jest.fn(),
+  list: jest.fn(), findById: jest.fn(), findByIsbn: jest.fn(), categoryExists: jest.fn(),
+  countMissingAuthors: jest.fn(), countActiveLoans: jest.fn(), countAllLoans: jest.fn(),
+  create: jest.fn(), replace: jest.fn(), update: jest.fn(), remove: jest.fn(),
 }));
 
 const repo = require('../../src/repositories/books.repository');
@@ -22,23 +23,47 @@ test('create rejects a duplicate ISBN with 409', async () => {
   expect(repo.create).not.toHaveBeenCalled();
 });
 
-test('update refuses total_copies below copies on loan (422)', async () => {
-  repo.findById.mockResolvedValue(book); // 2 copies on loan
-  await expect(service.update(1, { total_copies: 1 }))
+test('create rejects an unknown category with 422', async () => {
+  repo.findByIsbn.mockResolvedValue(null);
+  repo.categoryExists.mockResolvedValue(false);
+  await expect(service.create({ title: 'T', category_id: 99 }))
     .rejects.toMatchObject({ statusCode: 422 });
 });
 
-test('update recalculates available_copies', async () => {
-  repo.findById.mockResolvedValue(book);
-  repo.update.mockResolvedValue({ ...book, total_copies: 10, available_copies: 8 });
-  await service.update(1, { total_copies: 10 });
-  expect(repo.update).toHaveBeenCalledWith(1, { total_copies: 10 }, 8);
+test('create rejects unknown authors with 422', async () => {
+  repo.countMissingAuthors.mockResolvedValue(1);
+  await expect(service.create({ title: 'T', author_ids: [1, 2] }))
+    .rejects.toMatchObject({ statusCode: 422 });
 });
 
-test('remove refuses when copies are on loan (409)', async () => {
+test('update refuses total_copies below active loans (422)', async () => {
   repo.findById.mockResolvedValue(book);
+  repo.countActiveLoans.mockResolvedValue(2);
+  await expect(service.update(1, { total_copies: 1 }))
+    .rejects.toMatchObject({ statusCode: 422 });
+  expect(repo.update).not.toHaveBeenCalled();
+});
+
+test('update allows total_copies that covers active loans', async () => {
+  repo.findById.mockResolvedValue(book);
+  repo.countActiveLoans.mockResolvedValue(2);
+  repo.update.mockResolvedValue({ ...book, total_copies: 10 });
+  await service.update(1, { total_copies: 10 });
+  expect(repo.update).toHaveBeenCalledWith(1, { total_copies: 10 });
+});
+
+test('remove refuses when the book has loan records (409)', async () => {
+  repo.findById.mockResolvedValue(book);
+  repo.countAllLoans.mockResolvedValue(1);
   await expect(service.remove(1)).rejects.toMatchObject({ statusCode: 409 });
   expect(repo.remove).not.toHaveBeenCalled();
+});
+
+test('remove deletes a book with no loans', async () => {
+  repo.findById.mockResolvedValue(book);
+  repo.countAllLoans.mockResolvedValue(0);
+  await service.remove(1);
+  expect(repo.remove).toHaveBeenCalledWith(1);
 });
 
 test('list applies defaults and builds meta', async () => {

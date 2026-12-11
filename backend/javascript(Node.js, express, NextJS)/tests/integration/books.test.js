@@ -1,6 +1,7 @@
 jest.mock('../../src/repositories/books.repository', () => ({
-  list: jest.fn(), findById: jest.fn(), findByIsbn: jest.fn(), create: jest.fn(),
-  replace: jest.fn(), update: jest.fn(), remove: jest.fn(),
+  list: jest.fn(), findById: jest.fn(), findByIsbn: jest.fn(), categoryExists: jest.fn(),
+  countMissingAuthors: jest.fn(), countActiveLoans: jest.fn(), countAllLoans: jest.fn(),
+  create: jest.fn(), replace: jest.fn(), update: jest.fn(), remove: jest.fn(),
 }));
 // Shared middlewares are still empty stubs, so use test doubles.
 jest.mock('../../src/middlewares/auth.middleware', () => ({
@@ -63,6 +64,7 @@ test('GET /v1/books/:id returns 404 for an unknown book', async () => {
 
 test('DELETE /v1/books/:id returns 204 with no body', async () => {
   repo.findById.mockResolvedValue({ id: 1, total_copies: 2, available_copies: 2 });
+  repo.countAllLoans.mockResolvedValue(0);
   const res = await request(app).delete('/v1/books/1');
   expect(res.status).toBe(204);
 });

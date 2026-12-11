@@ -23,38 +23,49 @@ async function assertIsbnFree(isbn, exceptId) {
   }
 }
 
-// Returns the new available_copies, or throws if copies on loan would not fit.
-function recalcAvailable(book, newTotal) {
-  const onLoan = book.total_copies - book.available_copies;
+async function assertReferences({ category_id, author_ids }) {
+  if (category_id != null && !(await repo.categoryExists(category_id))) {
+    throw new ApiError(422, `Category ${category_id} does not exist`);
+  }
+  if (author_ids && (await repo.countMissingAuthors(author_ids)) > 0) {
+    throw new ApiError(422, 'One or more author_ids do not exist');
+  }
+}
+
+async function assertTotalFitsLoans(id, newTotal) {
+  const onLoan = await repo.countActiveLoans(id);
   if (newTotal < onLoan) {
     throw new ApiError(422, `total_copies cannot be below the ${onLoan} copies currently on loan`);
   }
-  return newTotal - onLoan;
 }
 
 async function create(input) {
   await assertIsbnFree(input.isbn);
+  await assertReferences(input);
   return repo.create({ ...input, total_copies: input.total_copies ?? 1 });
 }
 
 async function replace(id, input) {
-  const book = await get(id);
+  await get(id);
   await assertIsbnFree(input.isbn, id);
-  return repo.replace(id, input, recalcAvailable(book, input.total_copies));
+  await assertReferences(input);
+  const total = input.total_copies ?? 1;
+  await assertTotalFitsLoans(id, total);
+  return repo.replace(id, { ...input, total_copies: total });
 }
 
 async function update(id, patch) {
-  const book = await get(id);
-  const available = patch.total_copies !== undefined
-    ? recalcAvailable(book, patch.total_copies)
-    : undefined;
-  return repo.update(id, patch, available);
+  await get(id);
+  if (patch.isbn) await assertIsbnFree(patch.isbn, id);
+  await assertReferences(patch);
+  if (patch.total_copies !== undefined) await assertTotalFitsLoans(id, patch.total_copies);
+  return repo.update(id, patch);
 }
 
 async function remove(id) {
-  const book = await get(id);
-  if (book.available_copies < book.total_copies) {
-    throw new ApiError(409, 'Book has copies on loan and cannot be removed');
+  await get(id);
+  if ((await repo.countAllLoans(id)) > 0) {
+    throw new ApiError(409, 'Book has loan records and cannot be removed');
   }
   await repo.remove(id);
 }
