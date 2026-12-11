@@ -3,19 +3,12 @@ jest.mock('../../src/repositories/books.repository', () => ({
   countMissingAuthors: jest.fn(), countActiveLoans: jest.fn(), countAllLoans: jest.fn(),
   create: jest.fn(), replace: jest.fn(), update: jest.fn(), remove: jest.fn(),
 }));
-// Shared middlewares are still empty stubs, so use test doubles.
+// auth and role middlewares are still empty stubs, so use test doubles.
 jest.mock('../../src/middlewares/auth.middleware', () => ({
   authenticate: (req, res, next) => { req.user = { role: 'librarian' }; next(); },
 }));
 jest.mock('../../src/middlewares/role.middleware', () => ({
   authorize: () => (req, res, next) => next(),
-}));
-jest.mock('../../src/middlewares/validate.middleware', () => ({
-  validate: (schema, source) => (req, res, next) => {
-    const { error } = schema.validate(req[source]);
-    if (error) return res.status(400).json({ success: false, message: 'Validation failed' });
-    next();
-  },
 }));
 
 const request = require('supertest');
@@ -26,8 +19,7 @@ const router = require('../../src/routes/books.routes');
 const app = express();
 app.use(express.json());
 app.use('/v1/books', router);
-app.use((err, req, res, next) => // stands in for the shared error middleware
-  res.status(err.statusCode || 500).json({ success: false, message: err.message }));
+app.use(require('../../src/middlewares/error.middleware'));
 
 beforeEach(() => jest.resetAllMocks());
 
@@ -38,6 +30,12 @@ test('GET /v1/books returns the standard envelope with meta', async () => {
   expect(res.body).toMatchObject({ success: true, data: [{ id: 1 }], meta: { page: 1, total: 1 } });
 });
 
+test('GET /v1/books with an invalid page returns 422', async () => {
+  const res = await request(app).get('/v1/books?page=0');
+  expect(res.status).toBe(422);
+  expect(res.body.success).toBe(false);
+});
+
 test('POST /v1/books returns 201', async () => {
   repo.findByIsbn.mockResolvedValue(null);
   repo.create.mockResolvedValue({ id: 5, title: 'New' });
@@ -46,9 +44,10 @@ test('POST /v1/books returns 201', async () => {
   expect(res.body.success).toBe(true);
 });
 
-test('POST /v1/books without a title returns 400', async () => {
+test('POST /v1/books without a title returns 422', async () => {
   const res = await request(app).post('/v1/books').send({ total_copies: 2 });
-  expect(res.status).toBe(400);
+  expect(res.status).toBe(422);
+  expect(res.body.success).toBe(false);
 });
 
 test('POST /v1/books with a duplicate ISBN returns 409', async () => {

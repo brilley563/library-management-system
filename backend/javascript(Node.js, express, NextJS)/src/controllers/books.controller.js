@@ -8,7 +8,7 @@ const ok = (res, status, message, data, meta) =>
 
 module.exports = {
   listBooks: asyncHandler(async (req, res) => {
-    const { rows, meta } = await service.list(req.query);
+    const { rows, meta } = await service.list(res.locals.query);
     ok(res, 200, 'Books retrieved successfully', rows, meta);
   }),
   createBook: asyncHandler(async (req, res) =>
