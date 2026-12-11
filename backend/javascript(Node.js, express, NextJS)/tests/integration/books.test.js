@@ -1,0 +1,68 @@
+jest.mock('../../src/repositories/books.repository', () => ({
+  list: jest.fn(), findById: jest.fn(), findByIsbn: jest.fn(), create: jest.fn(),
+  replace: jest.fn(), update: jest.fn(), remove: jest.fn(),
+}));
+// Shared middlewares are still empty stubs, so use test doubles.
+jest.mock('../../src/middlewares/auth.middleware', () => ({
+  authenticate: (req, res, next) => { req.user = { role: 'librarian' }; next(); },
+}));
+jest.mock('../../src/middlewares/role.middleware', () => ({
+  authorize: () => (req, res, next) => next(),
+}));
+jest.mock('../../src/middlewares/validate.middleware', () => ({
+  validate: (schema, source) => (req, res, next) => {
+    const { error } = schema.validate(req[source]);
+    if (error) return res.status(400).json({ success: false, message: 'Validation failed' });
+    next();
+  },
+}));
+
+const request = require('supertest');
+const express = require('express');
+const repo = require('../../src/repositories/books.repository');
+const router = require('../../src/routes/books.routes');
+
+const app = express();
+app.use(express.json());
+app.use('/v1/books', router);
+app.use((err, req, res, next) => // stands in for the shared error middleware
+  res.status(err.statusCode || 500).json({ success: false, message: err.message }));
+
+beforeEach(() => jest.resetAllMocks());
+
+test('GET /v1/books returns the standard envelope with meta', async () => {
+  repo.list.mockResolvedValue({ rows: [{ id: 1, title: 'T' }], total: 1 });
+  const res = await request(app).get('/v1/books');
+  expect(res.status).toBe(200);
+  expect(res.body).toMatchObject({ success: true, data: [{ id: 1 }], meta: { page: 1, total: 1 } });
+});
+
+test('POST /v1/books returns 201', async () => {
+  repo.findByIsbn.mockResolvedValue(null);
+  repo.create.mockResolvedValue({ id: 5, title: 'New' });
+  const res = await request(app).post('/v1/books').send({ title: 'New', total_copies: 2 });
+  expect(res.status).toBe(201);
+  expect(res.body.success).toBe(true);
+});
+
+test('POST /v1/books without a title returns 400', async () => {
+  const res = await request(app).post('/v1/books').send({ total_copies: 2 });
+  expect(res.status).toBe(400);
+});
+
+test('POST /v1/books with a duplicate ISBN returns 409', async () => {
+  repo.findByIsbn.mockResolvedValue({ id: 2 });
+  const res = await request(app).post('/v1/books').send({ title: 'X', isbn: '111' });
+  expect(res.status).toBe(409);
+});
+
+test('GET /v1/books/:id returns 404 for an unknown book', async () => {
+  repo.findById.mockResolvedValue(null);
+  expect((await request(app).get('/v1/books/99')).status).toBe(404);
+});
+
+test('DELETE /v1/books/:id returns 204 with no body', async () => {
+  repo.findById.mockResolvedValue({ id: 1, total_copies: 2, available_copies: 2 });
+  const res = await request(app).delete('/v1/books/1');
+  expect(res.status).toBe(204);
+});
